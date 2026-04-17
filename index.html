@@ -1,0 +1,1626 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>미니게임 허브 (Mini Game Hub)</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 구글 폰트 (Inter, Outfit) -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Outfit:wght@400;600;800&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary-bg: #0f172a;
+            --accent-gold: #fbbf24;
+            --accent-neon: #22d3ee;
+        }
+
+        body {
+            font-family: 'Outfit', 'Inter', sans-serif;
+            background-color: var(--primary-bg);
+            color: white;
+            overflow-x: hidden;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* 공통 애니메이션 */
+        .fade-in { animation: fadeIn 0.3s ease-out forwards; }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 1.5rem;
+            max-width: 100%;
+            width: 100%;
+            overflow: hidden;
+        }
+
+        /* 버튼 호버 효과 */
+        .btn-hover {
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .btn-hover:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.5);
+        }
+
+        /* 게임 보드 래퍼 */
+        .game-screen {
+            display: none;
+            min-height: 100vh;
+            width: 100%;
+            padding: 1rem;
+        }
+
+        .game-screen.active {
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* 반응형 캔버스 유틸리티 */
+        .canvas-container {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 1 / 1;
+            max-width: 450px;
+            margin: 0 auto;
+        }
+
+        .roulette-pointer {
+            position: absolute;
+            top: -10px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 0;
+            height: 0;
+            border-left: 15px solid transparent;
+            border-right: 15px solid transparent;
+            border-top: 30px solid #ff0055;
+            filter: drop-shadow(0 0 10px rgba(255, 0, 85, 0.5));
+            z-index: 10;
+        }
+
+        canvas {
+            display: block;
+            width: 100% !important;
+            height: 100% !important;
+        }
+
+        /* 제비뽑기 전용 */
+        .stick-container {
+            perspective: 1000px;
+        }
+
+        .bamboo-tube {
+            width: 200px;
+            height: 180px;
+            background: linear-gradient(to right, #365314, #4d7c0f, #365314);
+            border-radius: 0 0 40px 40px;
+            position: relative;
+            box-shadow: inset 0 -15px 30px rgba(0,0,0,0.5), 0 15px 30px rgba(0,0,0,0.3);
+            margin-top: 80px; /* 막대기 노출을 위한 상단 여백 확대 */
+        }
+
+        .stick {
+            width: 18px;
+            height: 220px;
+            background: #fde68a;
+            border-radius: 8px;
+            position: absolute;
+            bottom: 40px;
+            left: 50%;
+            transform-origin: bottom center;
+            transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            cursor: pointer;
+            box-shadow: 2px 0 8px rgba(0,0,0,0.2);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 12px;
+            color: rgba(0,0,0,0.4);
+            font-weight: 800;
+            border: 1px solid rgba(0,0,0,0.1);
+        }
+
+        .stick:hover {
+            transform: translateY(-40px) translateX(-50%) rotate(5deg);
+            background: #fbbf24;
+        }
+
+        .stick.picked {
+            transform: translateY(-450px) translateX(-50%) scale(1.5) !important;
+            z-index: 50;
+            opacity: 0;
+        }
+
+        .shake {
+            animation: shake 0.4s ease-in-out infinite;
+        }
+
+        /* 사다리 블러 오버레이 */
+        #ladder-blur-overlay {
+            position: absolute;
+            inset: 0;
+            backdrop-filter: blur(30px);
+            background: rgba(15, 23, 42, 0.8);
+            z-index: 20;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+            pointer-events: none; /* 클릭은 통과시키되 시각적만 가림 */
+        }
+
+        #ladder-blur-overlay.hidden-blur {
+            backdrop-filter: blur(0);
+            background: rgba(15, 23, 42, 0);
+            opacity: 0;
+        }
+
+        /* 폭탄 찾기 게임 전용 CSS */
+        .bomb-game-container {
+            width: 100%;
+            max-width: 600px;
+            margin: 0 auto;
+        }
+
+        .bomb-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(var(--card-min-width, 100px), 1fr));
+            gap: 12px;
+            padding: 10px;
+            width: 100%;
+            min-height: 200px;
+            place-content: center;
+        }
+
+        @media (max-width: 380px) {
+            .bomb-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+
+        .bomb-card {
+            aspect-ratio: 3/4;
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 12px;
+            cursor: pointer;
+            position: relative;
+            transform-style: preserve-3d;
+            transition: all 0.6s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 2rem;
+        }
+
+        .bomb-card:hover:not(.flipped) {
+            transform: translateY(-5px) scale(1.05);
+            background: rgba(255, 255, 255, 0.1);
+            border-color: rgba(225, 29, 72, 0.5);
+            box-shadow: 0 10px 20px rgba(0,0,0,0.3);
+        }
+
+        .bomb-card.flipped:not(.is-bomb) {
+            opacity: 0.5;
+            filter: grayscale(0.5);
+            border-color: transparent;
+        }
+
+        .bomb-card.is-bomb .bomb-card-back {
+            font-size: 3.5rem;
+            animation: bombZoom 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+
+        @keyframes bombZoom {
+            from { transform: rotateY(180deg) scale(0.5); }
+            to { transform: rotateY(180deg) scale(1.2); }
+        }
+
+        .bomb-card-front, .bomb-card-back {
+            position: absolute;
+            inset: 0;
+            backface-visibility: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 12px;
+        }
+
+        .bomb-card-front::before {
+            content: '⚠️';
+            position: absolute;
+            font-size: 2.5rem;
+            opacity: 0.1;
+            filter: drop-shadow(0 0 10px rgba(225, 29, 72, 0.5));
+            pointer-events: none;
+        }
+
+        .bomb-card-front {
+            border: 1px solid rgba(225, 29, 72, 0.3);
+            color: rgba(225, 29, 72, 0.6);
+            font-weight: 900;
+            font-size: 0.8rem;
+            letter-spacing: 0.05em;
+            background: linear-gradient(135deg, rgba(30, 41, 59, 0.8), rgba(15, 23, 42, 1));
+            text-shadow: 0 0 10px rgba(225, 29, 72, 0.5);
+        }
+
+        .bomb-card-back {
+            background: linear-gradient(135deg, rgba(30, 41, 59, 0.9), rgba(15, 23, 42, 1));
+            transform: rotateY(180deg);
+        }
+
+        .bomb-card.is-bomb .bomb-card-back {
+            background: radial-gradient(circle, #fb7185 0%, #be123c 60%, #881337 100%);
+            box-shadow: 0 0 50px #e11d48, 0 0 100px rgba(225, 29, 72, 0.4);
+            font-size: 5rem;
+            animation: bombPulse 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) infinite alternate;
+            z-index: 100;
+        }
+
+        @keyframes bombPulse {
+            from { transform: rotateY(180deg) scale(1); }
+            to { transform: rotateY(180deg) scale(1.1); }
+        }
+
+        .player-turn-badge {
+            padding: 6px 16px;
+            border-radius: 50px;
+            font-weight: 800;
+            font-size: 0.875rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            transition: all 0.3s;
+        }
+
+        .explosion-shake {
+            animation: explosionShake 0.5s cubic-bezier(.36,.07,.19,.97) both;
+        }
+
+        @keyframes explosionShake {
+            10%, 90% { transform: translate3d(-1px, 0, 0); }
+            20%, 80% { transform: translate3d(2px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-4px, 0, 0); }
+            40%, 60% { transform: translate3d(4px, 0, 0); }
+        }
+
+        .game-over-glitch {
+            animation: glitch 0.2s infinite;
+        }
+        @keyframes glitch {
+            0% { transform: translate(0); filter: hue-rotate(0deg); }
+            20% { transform: translate(-5px, 5px); filter: hue-rotate(90deg); }
+            40% { transform: translate(5px, -5px); filter: hue-rotate(180deg); }
+            60% { transform: translate(-5px, -5px); filter: hue-rotate(270deg); }
+            80% { transform: translate(5px, 5px); filter: hue-rotate(360deg); }
+            100% { transform: translate(0); }
+        }
+    </style>
+</head>
+<body class="min-h-screen text-slate-100 selection:bg-cyan-500/30">
+
+    <!-- 메인 앱 컨테이너 -->
+    <div id="app" class="relative max-w-4xl mx-auto min-h-screen flex flex-col">
+        
+        <!-- [메인 로비] -->
+        <main id="lobby" class="game-screen active flex-1 justify-center items-center py-12 px-6">
+            <header class="text-center mb-12">
+                <h1 class="text-5xl md:text-6xl font-extrabold mb-4 bg-gradient-to-r from-cyan-400 to-blue-500 bg-clip-text text-transparent">
+                    Mini Game Hub
+                </h1>
+                <p class="text-slate-400 text-lg italic">친구들과 재미나게 Let's Go~ Mini Game~! - JM</p>
+            </header>
+
+            <div class="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-4 gap-6 w-full max-w-3xl">
+                <!-- 게임 1: 사다리 타기 -->
+                <button onclick="router.navigate('ladder')" class="glass-panel p-6 flex flex-col items-center justify-center space-y-4 btn-hover group">
+                    <div class="w-16 h-16 rounded-2xl bg-slate-800 flex items-center justify-center text-3xl group-hover:scale-110 transition-transform">🪜</div>
+                    <span class="font-bold text-lg">사다리 타기</span>
+                </button>
+
+                <!-- 게임 2: 돌림판 -->
+                <button onclick="router.navigate('roulette')" class="glass-panel p-6 flex flex-col items-center justify-center space-y-4 btn-hover group border-cyan-500/20">
+                    <div class="w-16 h-16 rounded-2xl bg-slate-800 flex items-center justify-center text-3xl group-hover:scale-110 transition-transform">🎡</div>
+                    <span class="font-bold text-lg">돌림판</span>
+                </button>
+
+                <!-- 게임 3: 제비뽑기 -->
+                <button onclick="router.navigate('draw')" class="glass-panel p-6 flex flex-col items-center justify-center space-y-4 btn-hover group border-amber-500/20">
+                    <div class="w-16 h-16 rounded-2xl bg-slate-800 flex items-center justify-center text-3xl group-hover:scale-110 transition-transform">🏒</div>
+                    <span class="font-bold text-lg">제비뽑기</span>
+                </button>
+
+                <!-- 게임 4: 편나누기 -->
+                <button onclick="router.navigate('team')" class="glass-panel p-6 flex flex-col items-center justify-center space-y-4 btn-hover group border-emerald-500/20">
+                    <div class="w-16 h-16 rounded-2xl bg-slate-800 flex items-center justify-center text-3xl group-hover:scale-110 transition-transform">👥</div>
+                    <span class="font-bold text-lg">편나누기</span>
+                </button>
+
+                <!-- 게임 5: 폭탄 찾기 -->
+                <button onclick="router.navigate('bomb')" class="glass-panel p-6 flex flex-col items-center justify-center space-y-4 btn-hover group border-rose-500/20">
+                    <div class="w-16 h-16 rounded-2xl bg-slate-800 flex items-center justify-center text-3xl group-hover:scale-110 transition-transform">💣</div>
+                    <span class="font-bold text-lg">폭탄 찾기</span>
+                </button>
+            </div>
+
+        </main>
+
+        <!-- [사다리 타기 화면] -->
+        <section id="ladder-game" class="game-screen p-4 min-h-screen">
+            <div class="flex items-center justify-between mb-4">
+                <button onclick="router.navigate('lobby')" class="px-3 py-1.5 rounded-xl bg-slate-800 text-slate-300 hover:bg-slate-700 transition-colors flex items-center gap-1.5 text-sm">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
+                    로비
+                </button>
+                <h2 class="text-xl font-bold text-amber-500">사다리 타기</h2>
+                <div class="flex gap-2">
+                    <button onclick="ladderGame.shuffle()" class="px-3 py-1.5 rounded-lg bg-slate-800 text-xs font-semibold hover:bg-slate-700">섞기</button>
+                    <button onclick="ladderGame.showResultsInstant()" class="px-3 py-1.5 rounded-lg bg-amber-600 text-xs font-semibold hover:bg-amber-500">즉시 확인</button>
+                </div>
+            </div>
+
+            <!-- 설정 영역 -->
+            <div id="ladder-settings" class="glass-panel p-4 mb-4 grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div class="flex items-center gap-3">
+                    <label class="text-sm font-medium text-slate-400">인원수</label>
+                    <div class="flex items-center bg-slate-900 rounded-lg overflow-hidden border border-slate-700">
+                        <button onclick="ladderGame.updateMemberCount(-1)" class="px-3 py-1 hover:bg-slate-800 text-slate-300">-</button>
+                        <span id="member-count-display" class="px-4 py-1 text-sm font-bold min-w-[3rem] text-center">4</span>
+                        <button onclick="ladderGame.updateMemberCount(1)" class="px-3 py-1 hover:bg-slate-800 text-slate-300">+</button>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2 md:col-span-2">
+                    <label class="text-sm font-medium text-slate-400 whitespace-nowrap">배속</label>
+                    <div class="flex gap-1 w-full">
+                        <button onclick="ladderGame.setSpeed(1)" class="speed-btn flex-1 py-1 rounded-md bg-slate-800 text-xs border border-amber-500/50 text-amber-500 active-speed">1x</button>
+                        <button onclick="ladderGame.setSpeed(2)" class="speed-btn flex-1 py-1 rounded-md bg-slate-800 text-xs border border-transparent text-slate-400">2x</button>
+                        <button onclick="ladderGame.setSpeed(4)" class="speed-btn flex-1 py-1 rounded-md bg-slate-800 text-xs border border-transparent text-slate-400">4x</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 메인 게임 보드 -->
+            <div id="ladder-board" class="flex-1 flex flex-col relative min-h-0 overflow-hidden glass-panel p-2">
+                <!-- 참가자 입력 영역 (정렬 오차 방지를 위해 패딩 제거) -->
+                <div id="ladder-inputs" class="flex justify-around mb-2 h-16 relative z-[30] pointer-events-auto"></div>
+                
+                <!-- 캔버스 영역 -->
+                <div class="flex-1 relative order-2 z-0">
+                    <canvas id="ladder-canvas" class="cursor-crosshair w-full h-full"></canvas>
+                    <!-- 블러 오버레이 추출 -->
+                    <div id="ladder-blur-overlay" class="rounded-lg">
+                        <span class="text-white/30 text-xs font-bold tracking-widest uppercase">Mystery Path</span>
+                    </div>
+                </div>
+
+                <!-- 결과 입력 영역 (정렬 오차 방지를 위해 패딩 제거) -->
+                <div id="ladder-outputs" class="flex justify-around mt-2 h-10 order-3 relative z-[30] pointer-events-auto"></div>
+            </div>
+
+            <div class="mt-4 flex gap-2">
+                <button onclick="ladderGame.startAll()" class="flex-1 py-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 font-bold shadow-lg shadow-orange-950/20 active:scale-[0.98] transition-transform">전체 시작</button>
+            </div>
+        </section>
+
+        <!-- [돌림판 화면] -->
+        <section id="roulette-game" class="game-screen p-4 min-h-screen">
+            <div class="flex items-center justify-between mb-4">
+                <button onclick="router.navigate('lobby')" class="px-3 py-1.5 rounded-xl bg-slate-800 text-slate-300 hover:bg-slate-700 transition-colors flex items-center gap-1.5 text-sm">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
+                    로비
+                </button>
+                <h2 class="text-xl font-bold text-cyan-400">네온 돌림판</h2>
+                <button onclick="rouletteGame.showResultsInstant()" class="px-3 py-1.5 rounded-lg bg-cyan-600 text-xs font-semibold hover:bg-cyan-500">즉시 확인</button>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-[1fr_350px] gap-8 items-start">
+                <!-- 캔버스 영역 -->
+                <div class="lg:col-span-1 flex flex-col items-center justify-center space-y-8">
+                    <div class="canvas-container relative">
+                        <div class="roulette-pointer"></div>
+                        <canvas id="roulette-canvas"></canvas>
+                    </div>
+                    <button id="spin-btn" onclick="rouletteGame.spin()" class="w-full max-w-xs py-4 rounded-2xl bg-gradient-to-r from-cyan-500 to-blue-600 font-extrabold text-xl shadow-lg shadow-cyan-500/20 hover:scale-[1.02] active:scale-[0.98] transition-all">
+                        SPIN!
+                    </button>
+                </div>
+
+                <!-- 설정 영역 -->
+                <div class="glass-panel p-6 flex flex-col h-full lg:min-h-[450px]">
+                    <h3 class="text-sm font-bold text-slate-400 mb-4 flex items-center gap-2">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"/></svg>
+                        항목 설정
+                    </h3>
+                    <div id="roulette-items-list" class="flex-1 overflow-y-auto space-y-2 pr-2 mb-4 max-h-[300px]">
+                        <!-- 항목 아이템들이 여기에 추가됨 -->
+                    </div>
+                    <button onclick="rouletteGame.addItem()" class="w-full py-2 rounded-lg border-2 border-dashed border-slate-700 text-slate-500 hover:border-cyan-500/50 hover:text-cyan-400 transition-all text-sm mb-4">+ 항목 추가</button>
+                    <div class="p-3 bg-cyan-500/10 border border-cyan-500/20 rounded-xl text-xs text-cyan-200/70 leading-relaxed">
+                        항목명과 가중치(비율)를 입력하세요. 가중치가 높을수록 당첨 확률이 올라갑니다.
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- [제비뽑기 화면] -->
+        <section id="draw-lots-game" class="game-screen p-4 min-h-screen">
+            <div class="flex items-center justify-between mb-4">
+                <button onclick="router.navigate('lobby')" class="px-3 py-1.5 rounded-xl bg-slate-800 text-slate-300 hover:bg-slate-700 transition-colors flex items-center gap-1.5 text-sm">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
+                    로비
+                </button>
+                <h2 class="text-xl font-bold text-orange-400">제비뽑기</h2>
+                <div class="w-10"></div>
+            </div>
+
+            <div class="flex flex-col items-center justify-center flex-1 space-y-8">
+                <!-- 설정 카드 -->
+                <div class="glass-panel p-4 w-full max-w-md">
+                    <div class="flex justify-between items-center mb-4">
+                        <label class="text-sm font-bold text-slate-400">인원 및 결과 설정</label>
+                        <div class="flex items-center bg-slate-900 rounded-lg border border-slate-700 px-2 py-1">
+                            <button onclick="drawLotsGame.updateCount(-1)" class="text-slate-400 px-2">-</button>
+                            <span id="draw-count-display" class="font-bold min-w-[2rem] text-center">5</span>
+                            <button onclick="drawLotsGame.updateCount(1)" class="text-slate-400 px-2">+</button>
+                        </div>
+                    </div>
+                    <div id="draw-items-inputs" class="grid grid-cols-2 gap-2 mb-4">
+                        <!-- 설정 인풋 -->
+                    </div>
+                    <button onclick="drawLotsGame.shuffle()" class="w-full py-3 rounded-xl bg-gradient-to-r from-orange-500 to-amber-600 font-extrabold text-lg shadow-lg shadow-orange-500/20 active:scale-[0.98] transition-all">
+                        섞기 (다시 시작)
+                    </button>
+                </div>
+
+                <!-- 게임 영역 -->
+                <div id="bamboo-container" class="relative stick-container py-20">
+                    <div id="bamboo-tube" class="bamboo-tube mx-auto">
+                        <!-- 막대기들이 동적으로 생성됨 -->
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- [폭탄 찾기 화면] -->
+        <section id="bomb-game" class="game-screen p-4 min-h-screen">
+            <div class="flex items-center justify-between mb-4">
+                <button onclick="router.navigate('lobby')" class="px-3 py-1.5 rounded-xl bg-slate-800 text-slate-300 hover:bg-slate-700 transition-colors flex items-center gap-1.5 text-sm">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
+                    로비
+                </button>
+                <h2 class="text-xl font-bold text-rose-500">폭탄 찾기</h2>
+                <button onclick="bombGame.init()" class="px-3 py-1.5 rounded-lg bg-rose-600 text-xs font-semibold hover:bg-rose-500">다시 시작</button>
+            </div>
+
+            <div class="flex-1 flex flex-col space-y-6">
+                <!-- 설정 및 상태 -->
+                <div class="glass-panel p-4 grid grid-cols-2 gap-4 items-center">
+                    <div class="flex items-center gap-3">
+                        <label class="text-sm font-medium text-slate-400">인원수</label>
+                        <div class="flex items-center bg-slate-900 rounded-lg border border-slate-700">
+                            <button onclick="bombGame.updatePlayerCount(-1)" class="px-3 py-1 text-slate-300">-</button>
+                            <span id="bomb-player-count" class="px-3 text-sm font-bold min-w-[2rem] text-center">2</span>
+                            <button onclick="bombGame.updatePlayerCount(1)" class="px-3 py-1 text-slate-300">+</button>
+                        </div>
+                    </div>
+                    <div class="text-right">
+                        <span id="player-turn-display" class="player-turn-badge bg-rose-500/20 text-rose-500">Player 1 턴</span>
+                    </div>
+                </div>
+
+                <!-- 게임 보드 -->
+                <div id="bomb-board-container" class="flex-1 glass-panel p-4 overflow-y-auto">
+                    <div id="bomb-grid" class="bomb-grid"></div>
+                </div>
+
+                <div class="text-center pb-4">
+                    <p class="text-slate-500 text-xs">상대방보다 먼저 폭탄을 찾지 않도록 조심하세요!</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- [편나누기 화면] -->
+        <section id="team-divider-game" class="game-screen p-4 min-h-screen">
+            <div class="flex items-center justify-between mb-4">
+                <button onclick="router.navigate('lobby')" class="px-3 py-1.5 rounded-xl bg-slate-800 text-slate-300 hover:bg-slate-700 transition-colors flex items-center gap-1.5 text-sm">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
+                    로비
+                </button>
+                <h2 class="text-xl font-bold text-emerald-400">편나누기</h2>
+                <div class="w-10"></div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 flex-1">
+                <!-- 입력 영역 -->
+                <div class="glass-panel p-6 flex flex-col space-y-4">
+                    <div>
+                        <label class="block text-sm font-bold text-slate-400 mb-2">참가자 명단</label>
+                        <textarea id="team-names-input" placeholder="이름을 콤마(,)나 줄바꿈으로 구분하여 입력하세요." 
+                            class="w-full h-40 bg-slate-900/50 border-slate-700 rounded-xl p-4 text-slate-200 focus:ring-2 focus:ring-emerald-500 border focus:outline-none resize-none"></textarea>
+                    </div>
+                    
+                    <div class="flex items-center justify-between">
+                        <label class="text-sm font-bold text-slate-400">나눌 팀 개수</label>
+                        <input type="number" id="team-count-select" value="2" min="2" max="100"
+                            class="w-24 bg-slate-900 border-slate-700 rounded-lg px-4 py-2 text-slate-200 focus:ring-2 focus:ring-emerald-500 outline-none">
+                    </div>
+
+                    <button onclick="teamDividerGame.divide()" class="w-full py-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 font-extrabold text-xl shadow-lg shadow-emerald-500/20 active:scale-[0.98] transition-all">
+                        팀 나누기 시작!
+                    </button>
+
+                    <p class="text-[11px] text-slate-500 text-center leading-relaxed">
+                        <span class="text-emerald-500/80 font-bold">💡 Tip:</span> 엑셀이나 메모장에서 작성한 명단을 복사하여 붙여넣으셔도 탭과 줄바꿈을 인식하여 자동으로 인원이 정확히 나누어집니다.
+                    </p>
+                </div>
+
+                <!-- 결과 영역 -->
+                <div id="team-results-area" class="glass-panel p-6 overflow-y-auto max-h-[600px] hidden">
+                    <div class="flex items-center justify-between mb-6">
+                        <h3 class="text-lg font-bold text-emerald-400">배분 결과</h3>
+                        <button onclick="teamDividerGame.copyResults()" class="text-xs text-slate-400 hover:text-emerald-400 flex items-center gap-1">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3"/></svg>
+                            결과 복사
+                        </button>
+                    </div>
+                    <div id="team-cards-container" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <!-- 결과 카드가 여기에 생성됨 -->
+                    </div>
+                </div>
+
+                <div id="team-empty-state" class="flex flex-col items-center justify-center text-slate-500 italic opacity-50 space-y-4">
+                    <div class="text-6xl text-slate-700">👥</div>
+                    <p>명단을 입력하고 버튼을 눌러주세요</p>
+                </div>
+            </div>
+        </section>
+
+    </div>
+
+    <!-- 공통 모달 시스템 -->
+    <div id="modal-container" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm hidden opacity-0 transition-opacity duration-300">
+        <div class="glass-panel max-w-sm w-full p-8 text-center m-4 scale-90 transition-transform duration-300" id="modal-content">
+            <h3 id="modal-title" class="text-2xl font-bold mb-4">전체 결과</h3>
+            <div id="modal-body" class="mb-6 text-slate-300 max-h-[60vh] overflow-y-auto"></div>
+            <button onclick="ui.closeModal()" class="w-full py-3 rounded-xl bg-slate-800 font-bold hover:bg-slate-700 transition-colors">닫기</button>
+        </div>
+    </div>
+
+    <!-- 스크립트 영역 -->
+    <script>
+        /**
+         * 공통 UI 유틸리티
+         */
+        const ui = {
+            showModal(title, bodyHtml) {
+                const container = document.getElementById('modal-container');
+                const content = document.getElementById('modal-content');
+                document.getElementById('modal-title').innerText = title;
+                document.getElementById('modal-body').innerHTML = bodyHtml;
+                
+                container.classList.remove('hidden');
+                setTimeout(() => {
+                    container.classList.remove('opacity-0');
+                    content.classList.remove('scale-90');
+                }, 10);
+            },
+            closeModal() {
+                const container = document.getElementById('modal-container');
+                const content = document.getElementById('modal-content');
+                container.classList.add('opacity-0');
+                content.classList.add('scale-90');
+                setTimeout(() => {
+                    container.classList.add('hidden');
+                }, 300);
+            }
+        };
+
+        /**
+         * 라우터 시스템 (SPA 네비게이션 제어)
+         */
+        const router = {
+            current: 'lobby',
+            screens: {
+                lobby: document.getElementById('lobby'),
+                ladder: document.getElementById('ladder-game'),
+                roulette: document.getElementById('roulette-game'),
+                draw: document.getElementById('draw-lots-game'),
+                team: document.getElementById('team-divider-game'),
+                bomb: document.getElementById('bomb-game')
+            },
+            navigate(id) {
+                Object.values(this.screens).forEach(screen => {
+                    screen.classList.remove('active');
+                });
+                
+                this.screens[id].classList.add('active');
+                this.screens[id].classList.add('fade-in');
+                
+                this.current = id;
+                window.dispatchEvent(new CustomEvent('navigated', { detail: { screen: id } }));
+                if (id === 'bomb') {
+                    setTimeout(() => bombGame.init(), 100);
+                }
+            }
+        };
+
+        /**
+         * 게임 1: 사다리 타기 로직
+         */
+        class LadderGame {
+            constructor() {
+                this.canvas = document.getElementById('ladder-canvas');
+                this.ctx = this.canvas.getContext('2d');
+                this.memberCount = 4;
+                this.speed = 1;
+                this.ladderData = []; 
+                this.isAnimating = false;
+                this.highlights = []; 
+                this.memberColors = []; // 각 멤버별 고유 색상 저장
+                
+                this.init();
+                
+                // 전역 리사이즈 핸들러
+                window.addEventListener('resize', () => {
+                    if (router.current === 'ladder') this.resize();
+                });
+
+                // 라우터 전환 감지
+                window.addEventListener('navigated', (e) => {
+                    if (e.detail.screen === 'ladder') {
+                        setTimeout(() => {
+                            this.resize();
+                            this.renderInputs();
+                        }, 100);
+                    }
+                });
+            }
+
+            init() {
+                this.generateColors();
+                this.shuffle();
+                this.renderInputs();
+                this.showBlur(true);
+            }
+
+            showBlur(show) {
+                const overlay = document.getElementById('ladder-blur-overlay');
+                if (!overlay) return;
+                if (show) {
+                    overlay.classList.remove('hidden-blur');
+                } else {
+                    overlay.classList.add('hidden-blur');
+                }
+            }
+
+            setSpeed(s) {
+                this.speed = s;
+                // 버튼 스타일 업데이트
+                document.querySelectorAll('#ladder-game .speed-btn').forEach(btn => {
+                    btn.classList.remove('border-amber-500/50', 'text-amber-500', 'active-speed');
+                    btn.classList.add('border-transparent', 'text-slate-400');
+                    if (parseInt(btn.innerText) === s) {
+                        btn.classList.remove('border-transparent', 'text-slate-400');
+                        btn.classList.add('border-amber-500/50', 'text-amber-500', 'active-speed');
+                    }
+                });
+            }
+
+            generateColors() {
+                this.memberColors = [];
+                for (let i = 0; i < 12; i++) {
+                    this.memberColors.push(`hsl(${(i * 137.5) % 360}, 75%, 60%)`);
+                }
+            }
+
+            resize() {
+                const rect = this.canvas.parentElement.getBoundingClientRect();
+                this.canvas.width = rect.width;
+                this.canvas.height = rect.height;
+                this.draw();
+            }
+
+            updateMemberCount(delta) {
+                if (this.isAnimating) return;
+                const newCount = this.memberCount + delta;
+                if (newCount >= 2 && newCount <= 12) {
+                    this.memberCount = newCount;
+                    document.getElementById('member-count-display').innerText = newCount;
+                    this.shuffle();
+                    this.renderInputs();
+                }
+            }
+
+            renderInputs() {
+                const inputArea = document.getElementById('ladder-inputs');
+                const outputArea = document.getElementById('ladder-outputs');
+                if (!inputArea || !outputArea) return;
+
+                inputArea.innerHTML = '';
+                outputArea.innerHTML = '';
+
+                for (let i = 0; i < this.memberCount; i++) {
+                    // 상단 입력 컨테이너
+                    const wrapper = document.createElement('div');
+                    wrapper.className = 'flex-1 flex flex-col justify-center items-center h-full px-1 gap-1 relative z-30';
+                    
+                    const inp = document.createElement('input');
+                    inp.type = 'text';
+                    inp.value = `이름 ${i + 1}`;
+                    inp.className = 'w-full h-7 bg-slate-800 border-none rounded text-center text-[10px] sm:text-xs font-bold focus:ring-1 focus:ring-amber-500 hover:bg-slate-700 transition-colors shadow-sm relative z-40';
+                    inp.style.color = this.memberColors[i];
+                    
+                    // 시작 버튼 확대 및 강조
+                    const startBtn = document.createElement('button');
+                    startBtn.innerHTML = '▶';
+                    startBtn.className = 'text-base sm:text-xl hover:scale-125 transition-all drop-shadow-md text-amber-500 hover:text-amber-400 active:scale-90 font-black relative z-40';
+                    startBtn.title = '이 경로 시작하기';
+                    startBtn.onclick = (e) => {
+                        e.stopPropagation();
+                        this.startPath(i);
+                    };
+
+                    wrapper.appendChild(inp);
+                    wrapper.appendChild(startBtn);
+                    inputArea.appendChild(wrapper);
+
+                    // 하단 입력 컨테이너
+                    const outWrapper = document.createElement('div');
+                    outWrapper.className = 'flex-1 flex justify-center items-center h-full px-1 relative z-30';
+                    
+                    const outp = document.createElement('input');
+                    outp.type = 'text';
+                    outp.placeholder = '결과';
+                    outp.className = 'w-full h-8 bg-slate-800 border border-white/5 rounded text-center text-[10px] sm:text-xs text-white font-bold focus:ring-1 focus:ring-amber-500 hover:bg-slate-700 transition-colors shadow-lg relative z-40';
+                    
+                    outWrapper.appendChild(outp);
+                    outputArea.appendChild(outWrapper);
+                }
+                this.resize();
+            }
+
+            startPath(colIndex) {
+                if (this.isAnimating) return;
+                this.showBlur(false);
+                const path = this.calculatePath(colIndex);
+                this.ladderData = [];
+                this.highlights = [];
+                const rows = 12; 
+                for (let r = 0; r < rows; r++) {
+                    const row = [];
+                    for (let c = 0; c < this.memberCount - 1; c++) {
+                        if (row[c - 1]) {
+                            row.push(false);
+                        } else {
+                            row.push(Math.random() > 0.5);
+                        }
+                    }
+                    this.ladderData.push(row);
+                }
+                this.resize();
+            }
+
+            shuffle() {
+                if (this.isAnimating) return;
+                this.showBlur(true);
+                this.ladderData = [];
+                this.highlights = [];
+                const rows = 12; 
+                for (let r = 0; r < rows; r++) {
+                    const row = [];
+                    for (let c = 0; c < this.memberCount - 1; c++) {
+                        if (row[c - 1]) {
+                            row.push(false);
+                        } else {
+                            row.push(Math.random() > 0.5);
+                        }
+                    }
+                    this.ladderData.push(row);
+                }
+                this.resize();
+            }
+
+            draw(animatedPaths = []) {
+                if (!this.canvas.width) return;
+                const { width, height } = this.canvas;
+                this.ctx.clearRect(0, 0, width, height);
+
+                const colWidth = width / this.memberCount;
+                const rowHeight = height / (this.ladderData.length + 1);
+
+                // 세로선 그리기 (입력칸 중앙에 맞춤)
+                this.ctx.strokeStyle = '#334155';
+                this.ctx.lineWidth = 4;
+                this.ctx.lineCap = 'round';
+
+                for (let i = 0; i < this.memberCount; i++) {
+                    const x = colWidth * i + colWidth / 2;
+                    this.ctx.beginPath();
+                    this.ctx.moveTo(x, 0);
+                    this.ctx.lineTo(x, height);
+                    this.ctx.stroke();
+                }
+
+                // 가로선 그리기
+                this.ladderData.forEach((row, r) => {
+                    const y = rowHeight * (r + 1);
+                    row.forEach((hasLine, c) => {
+                        if (hasLine) {
+                            this.ctx.strokeStyle = '#334155';
+                            this.ctx.lineWidth = 3;
+                            this.ctx.beginPath();
+                            this.ctx.moveTo(colWidth * c + colWidth / 2, y);
+                            this.ctx.lineTo(colWidth * (c + 1) + colWidth / 2, y);
+                            this.ctx.stroke();
+                        }
+                    });
+                });
+
+                // 하이라이트된 경로 그리기 (이미 완료된 경로)
+                this.highlights.forEach(h => this.drawSinglePath(h.startIndex, h.color, 1));
+
+                // 현재 애니메이션 중인 경로들 그리기 (전체 시작 시 여러 개 동시 가능)
+                animatedPaths.forEach(ap => {
+                    this.drawSinglePath(ap.index, ap.color, ap.progress);
+                });
+            }
+
+            drawSinglePath(startIndex, color, progressLimit) {
+                const { width, height } = this.canvas;
+                const colWidth = width / this.memberCount;
+                const rowHeight = height / (this.ladderData.length + 1);
+                
+                this.ctx.strokeStyle = color;
+                this.ctx.lineWidth = 6;
+                this.ctx.lineJoin = 'round';
+                this.ctx.lineCap = 'round';
+                this.ctx.beginPath();
+
+                let curCol = startIndex;
+                let curX = colWidth * curCol + colWidth / 2;
+                let curY = 0;
+                
+                this.ctx.moveTo(curX, curY);
+
+                const totalSteps = this.ladderData.length + 1;
+                const progressPerStep = 1 / totalSteps;
+
+                for (let r = 0; r <= this.ladderData.length; r++) {
+                    const stepStartProgress = r * progressPerStep;
+                    const verticalEndProg = Math.min(progressLimit, stepStartProgress + progressPerStep * 0.7);
+                    
+                    if (progressLimit <= stepStartProgress) break;
+
+                    const targetY = (r === this.ladderData.length) ? height : rowHeight * (r + 1);
+                    const drawY = curY + (targetY - curY) * ((verticalEndProg - stepStartProgress) / (progressPerStep * 0.7));
+                    
+                    this.ctx.lineTo(curX, drawY);
+
+                    if (progressLimit <= stepStartProgress + progressPerStep * 0.7) break;
+                    
+                    curY = targetY;
+
+                    if (r < this.ladderData.length) {
+                        const row = this.ladderData[r];
+                        let nextCol = curCol;
+                        if (curCol > 0 && row[curCol - 1]) nextCol--;
+                        else if (curCol < this.memberCount - 1 && row[curCol]) nextCol++;
+
+                        if (nextCol !== curCol) {
+                            const horizontalEndProg = Math.min(progressLimit, (r + 1) * progressPerStep);
+                            const nextX = colWidth * nextCol + colWidth / 2;
+                            const drawX = curX + (nextX - curX) * ((horizontalEndProg - (stepStartProgress + progressPerStep * 0.7)) / (progressPerStep * 0.3));
+                            this.ctx.lineTo(drawX, curY);
+                            curX = nextX;
+                            curCol = nextCol;
+                        }
+                    }
+                }
+                this.ctx.stroke();
+            }
+
+            async startPath(index) {
+                if (this.isAnimating) return;
+                this.showBlur(false); // 경로 시작 시 블러 제거
+                this.highlights = this.highlights.filter(h => h.startIndex !== index);
+                const color = this.memberColors[index];
+                await this.animatePath(index, color);
+            }
+
+            animatePath(index, color) {
+                return new Promise(resolve => {
+                    this.isAnimating = true;
+                    let progress = 0;
+                    const startTime = performance.now();
+                    const duration = 2000 / this.speed;
+
+                    const step = (now) => {
+                        progress = (now - startTime) / duration;
+                        if (progress > 1) progress = 1;
+
+                        this.draw([{ index, color, progress }]);
+
+                        if (progress < 1) {
+                            requestAnimationFrame(step);
+                        } else {
+                            this.highlights.push({ startIndex: index, color });
+                            this.isAnimating = false;
+                            this.draw();
+                            resolve();
+                        }
+                    };
+                    requestAnimationFrame(step);
+                });
+            }
+
+            async startAll() {
+                if (this.isAnimating) return;
+                this.showBlur(false); // 전체 시작 시 블러 제거
+                this.isAnimating = true;
+                this.highlights = [];
+                for (let i = 0; i < this.memberCount; i++) {
+                    await this.animatePath(i, this.memberColors[i]);
+                }
+                this.isAnimating = false;
+            }
+
+            showResultsInstant() {
+                const inputs = document.querySelectorAll('#ladder-inputs input');
+                const outputs = document.querySelectorAll('#ladder-outputs input');
+                let results = [];
+
+                for (let i = 0; i < this.memberCount; i++) {
+                    let curCol = i;
+                    for (let r = 0; r < this.ladderData.length; r++) {
+                        const row = this.ladderData[r];
+                        if (curCol > 0 && row[curCol - 1]) curCol--;
+                        else if (curCol < this.memberCount - 1 && row[curCol]) curCol++;
+                    }
+                    results.push({
+                        from: inputs[i].value || (i + 1),
+                        to: outputs[curCol].value || `결과 ${curCol + 1}`
+                    });
+                }
+
+                const html = results.map(r => `
+                    <div class="flex justify-between items-center p-3 border-b border-slate-800 last:border-0 hover:bg-slate-800/50 transition-colors">
+                        <span class="font-bold text-amber-500">${r.from}</span>
+                        <span class="text-slate-600">→</span>
+                        <span class="font-bold text-slate-200">${r.to}</span>
+                    </div>
+                `).join('');
+                
+                ui.showModal('사다리 전체 결과', `<div class="bg-slate-900 rounded-xl overflow-hidden shadow-inner">${html}</div>`);
+            }
+        }
+
+        /**
+         * 게임 2: 돌림판 로직
+         */
+        class RouletteGame {
+            constructor() {
+                this.canvas = document.getElementById('roulette-canvas');
+                this.ctx = this.canvas.getContext('2d');
+                this.items = [
+                    { label: '당첨', weight: 1, color: '#f43f5e' },
+                    { label: '꽝', weight: 1, color: '#3b82f6' },
+                    { label: '한번 더', weight: 1, color: '#10b981' },
+                    { label: '간식', weight: 1, color: '#f59e0b' }
+                ];
+                this.angle = 0;
+                this.spinSpeed = 0;
+                this.isSpinning = false;
+                this.friction = 0.993; // 마찰력을 줄여서 더 오래 회전 (0.985 -> 0.993)
+                this.colors = ['#f43f5e', '#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4', '#f97316'];
+
+                this.init();
+                
+                // 컨테이너 크기 변화 감지 (가시성 문제 해결 핵심)
+                const container = this.canvas.parentElement;
+                const resizeObserver = new ResizeObserver(() => {
+                    if (router.current === 'roulette') {
+                        this.resize();
+                    }
+                });
+                resizeObserver.observe(container);
+
+                window.addEventListener('navigated', (e) => {
+                    if (e.detail.screen === 'roulette') {
+                        setTimeout(() => this.resize(), 100);
+                    }
+                });
+            }
+
+            init() {
+                this.renderItemsList();
+                this.draw();
+            }
+
+            resize() {
+                const container = this.canvas.parentElement;
+                if (!container) return;
+                const size = Math.min(container.offsetWidth, container.offsetHeight || 500);
+                if (size > 0) {
+                    this.canvas.width = size;
+                    this.canvas.height = size;
+                    this.draw();
+                }
+            }
+
+            addItem() {
+                if (this.isSpinning) return;
+                const newColor = this.colors[this.items.length % this.colors.length];
+                this.items.push({ label: `항목 ${this.items.length + 1}`, weight: 1, color: newColor });
+                this.renderItemsList();
+                this.draw();
+            }
+
+            removeItem(index) {
+                if (this.isSpinning || this.items.length <= 2) return;
+                this.items.splice(index, 1);
+                this.renderItemsList();
+                this.draw();
+            }
+
+            updateItem(index, key, value) {
+                if (this.isSpinning) return;
+                if (key === 'weight') value = Math.max(0.1, parseFloat(value) || 0);
+                this.items[index][key] = value;
+                this.draw();
+            }
+
+            renderItemsList() {
+                const list = document.getElementById('roulette-items-list');
+                if (!list) return;
+                list.innerHTML = this.items.map((item, i) => `
+                    <div class="flex items-center gap-2 fade-in py-0.5" style="animation-delay: ${i * 0.05}s">
+                        <div class="w-2.5 h-6 rounded-full flex-shrink-0" style="background: ${item.color}"></div>
+                        <input type="text" value="${item.label}" oninput="rouletteGame.updateItem(${i}, 'label', this.value)" 
+                            class="flex-1 bg-slate-800/50 border-none rounded-lg px-2 py-0.5 text-xs text-slate-200 focus:ring-1 focus:ring-cyan-500">
+                        <input type="number" value="${item.weight}" oninput="rouletteGame.updateItem(${i}, 'weight', this.value)" 
+                            class="w-10 bg-slate-800/50 border-none rounded-lg px-1 py-0.5 text-[10px] text-slate-400 focus:ring-1 focus:ring-cyan-500 text-center">
+                        <button onclick="rouletteGame.removeItem(${i})" class="text-slate-600 hover:text-rose-500 px-1 text-xs">✕</button>
+                    </div>
+                `).join('');
+            }
+
+            getTotalWeight() {
+                return this.items.reduce((sum, item) => sum + item.weight, 0);
+            }
+
+            draw() {
+                const { width, height } = this.canvas;
+                if (!width || !height) return;
+                this.ctx.clearRect(0, 0, width, height);
+
+                const totalWeight = this.getTotalWeight();
+                const centerX = width / 2;
+                const centerY = height / 2;
+                const radius = Math.min(centerX, centerY) - 15;
+
+                let currentAngle = this.angle;
+
+                this.items.forEach((item, i) => {
+                    const sliceAngle = (item.weight / totalWeight) * 2 * Math.PI;
+                    
+                    this.ctx.beginPath();
+                    this.ctx.moveTo(centerX, centerY);
+                    this.ctx.arc(centerX, centerY, radius, currentAngle, currentAngle + sliceAngle);
+                    this.ctx.closePath();
+                    this.ctx.fillStyle = item.color;
+                    this.ctx.fill();
+                    
+                    this.ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+                    this.ctx.lineWidth = 2;
+                    this.ctx.stroke();
+
+                    this.ctx.save();
+                    this.ctx.translate(centerX, centerY);
+                    this.ctx.rotate(currentAngle + sliceAngle / 2);
+                    this.ctx.fillStyle = 'white';
+                    this.ctx.font = `bold ${Math.max(12, radius / 8)}px Outfit`;
+                    this.ctx.textAlign = 'right';
+                    this.ctx.shadowBlur = 4;
+                    this.ctx.shadowColor = 'rgba(0,0,0,0.5)';
+                    this.ctx.fillText(item.label, radius - 25, 5);
+                    this.ctx.restore();
+
+                    currentAngle += sliceAngle;
+                });
+
+                this.ctx.beginPath();
+                this.ctx.arc(centerX, centerY, radius, 0, 2 * Math.PI);
+                this.ctx.strokeStyle = '#334155';
+                this.ctx.lineWidth = 10;
+                this.ctx.stroke();
+
+                this.ctx.beginPath();
+                this.ctx.arc(centerX, centerY, 20, 0, 2 * Math.PI);
+                this.ctx.fillStyle = '#1e293b';
+                this.ctx.fill();
+                this.ctx.strokeStyle = '#334155';
+                this.ctx.lineWidth = 5;
+                this.ctx.stroke();
+            }
+
+            spin() {
+                if (this.isSpinning) return;
+                this.isSpinning = true;
+                this.spinSpeed = 0.3 + Math.random() * 0.4;
+                
+                const btn = document.getElementById('spin-btn');
+                if (btn) {
+                    btn.disabled = true;
+                    btn.innerText = '회전 중...';
+                }
+                
+                this.animate();
+            }
+
+            animate() {
+                this.angle += this.spinSpeed;
+                this.spinSpeed *= this.friction;
+
+                this.draw();
+
+                if (this.spinSpeed > 0.001) {
+                    requestAnimationFrame(() => this.animate());
+                } else {
+                    this.isSpinning = false;
+                    this.spinSpeed = 0;
+                    const btn = document.getElementById('spin-btn');
+                    if (btn) {
+                        btn.disabled = false;
+                        btn.innerText = 'SPIN!';
+                    }
+                    this.showWinner();
+                }
+            }
+
+            showWinner() {
+                const totalWeight = this.getTotalWeight();
+                let normalizedAngle = (this.angle + Math.PI/2) % (2 * Math.PI);
+                if (normalizedAngle < 0) normalizedAngle += 2 * Math.PI;
+                
+                let targetAngle = 2 * Math.PI - normalizedAngle;
+                if (targetAngle < 0) targetAngle += 2 * Math.PI;
+
+                let currentSum = 0;
+                let winner = this.items[0];
+                for (const item of this.items) {
+                    const sliceAngle = (item.weight / totalWeight) * 2 * Math.PI;
+                    if (targetAngle >= currentSum && targetAngle < currentSum + sliceAngle) {
+                        winner = item;
+                        break;
+                    }
+                    currentSum += sliceAngle;
+                }
+
+                ui.showModal('축하합니다!', `
+                    <div class="py-10 flex flex-col items-center">
+                        <div class="w-24 h-24 rounded-full flex items-center justify-center text-5xl mb-6 shadow-xl shadow-cyan-500/30 border-4 border-white/20" style="background: ${winner.color}">
+                           🎡
+                        </div>
+                        <div class="text-slate-400 text-sm mb-1">당첨 결과</div>
+                        <div class="text-4xl font-black text-white px-4 py-2 bg-slate-800 rounded-xl">${winner.label}</div>
+                    </div>
+                `);
+            }
+
+            showResultsInstant() {
+                if (this.isSpinning) return;
+                const totalWeight = this.getTotalWeight();
+                const random = Math.random() * totalWeight;
+                let currentSum = 0;
+                let winner = this.items[0];
+                for (const item of this.items) {
+                    currentSum += item.weight;
+                    if (random <= currentSum) {
+                        winner = item;
+                        break;
+                    }
+                }
+                
+                ui.showModal('즉시 확인 결과', `
+                    <div class="py-10 flex flex-col items-center">
+                        <div class="w-20 h-20 rounded-full flex items-center justify-center text-4xl mb-6 shadow-lg shadow-cyan-500/20" style="background: ${winner.color}">
+                           ✨
+                        </div>
+                        <div class="text-slate-400 text-sm mb-1">빠른 당첨 확인</div>
+                        <div class="text-3xl font-black text-white px-4 py-2 bg-slate-800 rounded-xl">${winner.label}</div>
+                        <div class="mt-4 text-xs text-slate-500 italic">확률: ${((winner.weight / totalWeight) * 100).toFixed(1)}%</div>
+                    </div>
+                `);
+            }
+        }
+
+        /**
+         * 게임 3: 제비뽑기 로직
+         */
+        class DrawLotsGame {
+            constructor() {
+                this.count = 5;
+                this.items = [];
+                this.isShaking = false;
+                this.isPicking = false;
+
+                // 라우터 전환 감지
+                window.addEventListener('navigated', (e) => {
+                    if (e.detail.screen === 'draw') {
+                        setTimeout(() => this.init(), 100);
+                    }
+                });
+            }
+
+            init() {
+                this.isShaking = false;
+                this.isPicking = false;
+                const display = document.getElementById('draw-count-display');
+                if (display) display.innerText = this.count;
+                this.renderInputs();
+                this.shuffle(true); // 초기 셔플은 조용히
+            }
+
+            updateCount(delta) {
+                if (this.isShaking || this.isPicking) return;
+                const newCount = this.count + delta;
+                if (newCount >= 2 && newCount <= 20) {
+                    this.count = newCount;
+                    document.getElementById('draw-count-display').innerText = newCount;
+                    this.renderInputs();
+                    this.shuffle(true);
+                }
+            }
+
+            renderInputs() {
+                const container = document.getElementById('draw-items-inputs');
+                if (!container) return;
+                container.innerHTML = '';
+                for (let i = 0; i < this.count; i++) {
+                    const input = document.createElement('input');
+                    input.type = 'text';
+                    input.value = (i === 0) ? '당첨' : '꽝';
+                    input.placeholder = `항목 ${i+1}`;
+                    input.className = 'bg-slate-800/50 border-none rounded-lg px-2 py-1.5 text-xs text-slate-300 focus:ring-1 focus:ring-orange-500 hover:bg-slate-800 transition-colors';
+                    container.appendChild(input);
+                }
+            }
+
+            getLabelsFromInputs() {
+                return Array.from(document.querySelectorAll('#draw-items-inputs input')).map(inp => inp.value || '꽝');
+            }
+
+            shuffle(silent = false) {
+                if (this.isShaking) return;
+                
+                const labels = this.getLabelsFromInputs();
+                // Fisher-Yates
+                for (let i = labels.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [labels[i], labels[j]] = [labels[j], labels[i]];
+                }
+                this.items = labels.map(label => ({ label, picked: false }));
+
+                if (silent) {
+                    this.renderSticks();
+                    return;
+                }
+
+                this.isShaking = true;
+                const tube = document.getElementById('bamboo-tube');
+                if (tube) tube.classList.add('shake');
+                
+                setTimeout(() => {
+                    if (tube) tube.classList.remove('shake');
+                    this.isShaking = false;
+                    this.renderSticks();
+                }, 800);
+            }
+
+            renderSticks() {
+                const tube = document.getElementById('bamboo-tube');
+                if (!tube) return;
+                tube.innerHTML = '';
+                
+                const activeSticks = this.items.filter(item => !item.picked);
+                const total = activeSticks.length;
+
+                this.items.forEach((item, i) => {
+                    if (item.picked) return;
+                    const stick = document.createElement('div');
+                    stick.className = 'stick';
+                    
+                    // 확대된 대나무 통(180px) 내부를 벗어나지 않도록 범위 조정 (140px 내 분산)
+                    const segment = 140 / (total + 1); 
+                    const activeIndex = activeSticks.indexOf(item);
+                    const baseOffset = (activeIndex + 1) * segment - 70; // -70 ~ +70 사이 위치
+                    const jitter = (Math.random() - 0.5) * 8;
+                    const offset = baseOffset + jitter;
+                    
+                    const angle = (Math.random() - 0.5) * 30; // 각도를 더 보수적으로 조정 (밖으로 나가지 않게)
+                    stick.style.transform = `translateX(calc(-50% + ${offset}px)) rotate(${angle}deg)`;
+                    stick.innerText = '??';
+                    stick.onclick = () => this.pickStick(i, stick);
+                    tube.appendChild(stick);
+                });
+            }
+
+            pickStick(index, element) {
+                if (this.isShaking || this.isPicking || this.items[index].picked) return;
+                
+                this.isPicking = true;
+                this.items[index].picked = true;
+                
+                element.classList.add('picked');
+                element.innerText = this.items[index].label;
+                
+                setTimeout(() => {
+                    ui.showModal('제비뽑기 결과', `
+                        <div class="py-12 flex flex-col items-center">
+                            <div class="text-6xl mb-6 drop-shadow-lg">🎋</div>
+                            <div class="text-slate-400 text-sm mb-2">당신이 뽑은 결과는?</div>
+                            <div class="text-5xl font-black text-white bg-gradient-to-br from-orange-400 to-amber-600 bg-clip-text text-transparent p-2">
+                                ${this.items[index].label}
+                            </div>
+                        </div>
+                    `);
+                    this.isPicking = false;
+                    element.remove();
+                }, 400);
+            }
+        }
+
+        /**
+         * 게임 4: 편나누기 로직
+         */
+        class TeamDividerGame {
+            constructor() {
+                this.isDividing = false;
+            }
+
+            divide() {
+                if (this.isDividing) return;
+
+                const input = document.getElementById('team-names-input').value.trim();
+                const teamCountInput = document.getElementById('team-count-select');
+                const teamCount = parseInt(teamCountInput.value);
+                
+                if (!input) {
+                    alert('참가자 명단을 입력해주세요.');
+                    return;
+                }
+
+                if (isNaN(teamCount) || teamCount < 2) {
+                    alert('팀 개수는 2개 이상이어야 합니다.');
+                    return;
+                }
+
+                // 이름 분리 (콤마, 줄바꿈, 공백, 탭 등 유연하게 대응하여 엑셀 호환성 확보)
+                let names = input.split(/[,\n\r\t]+/).map(n => n.trim()).filter(n => n);
+
+                if (names.length < teamCount) {
+                    alert(`현재 인원(${names.length}명)보다 팀 개수가 많습니다.`);
+                    return;
+                }
+
+                this.isDividing = true;
+                const resultsArea = document.getElementById('team-results-area');
+                const emptyState = document.getElementById('team-empty-state');
+                const container = document.getElementById('team-cards-container');
+
+                emptyState.classList.add('hidden');
+                resultsArea.classList.remove('hidden');
+                container.innerHTML = `
+                    <div class="col-span-full py-20 text-center">
+                        <div class="inline-block animate-spin text-4xl mb-4 text-emerald-500">🌀</div>
+                        <div class="text-emerald-400 font-bold animate-pulse text-xl">팀을 나누는 중...</div>
+                    </div>`;
+
+                setTimeout(() => {
+                    // Fisher-Yates
+                    for (let i = names.length - 1; i > 0; i--) {
+                        const j = Math.floor(Math.random() * (i + 1));
+                        [names[i], names[j]] = [names[j], names[i]];
+                    }
+
+                    const teams = Array.from({ length: teamCount }, () => []);
+                    names.forEach((name, index) => {
+                        teams[index % teamCount].push(name);
+                    });
+
+                    this.renderResults(teams);
+                    this.isDividing = false;
+                    resultsArea.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }, 1200);
+            }
+
+            renderResults(teams) {
+                const container = document.getElementById('team-cards-container');
+                if (!container) return;
+                container.innerHTML = '';
+
+                const colors = [
+                    'border-emerald-500/50', 'border-blue-500/50', 'border-amber-500/50', 
+                    'border-rose-500/50', 'border-purple-500/50', 'border-cyan-500/50',
+                    'border-orange-500/50', 'border-teal-500/50', 'border-indigo-500/50'
+                ];
+
+                teams.forEach((team, i) => {
+                    const teamCard = document.createElement('div');
+                    teamCard.className = `p-4 rounded-2xl bg-slate-900 border-l-4 ${colors[i % colors.length]} flex flex-col space-y-3 fade-in shadow-xl`;
+                    teamCard.style.animationDelay = `${i * 0.08}s`;
+                    
+                    const header = document.createElement('div');
+                    header.className = 'flex justify-between items-center';
+                    header.innerHTML = `<span class="font-bold text-slate-200">Team ${i + 1}</span><span class="text-xs text-slate-500 font-medium">${team.length}명</span>`;
+                    
+                    const membersList = document.createElement('div');
+                    membersList.className = 'flex flex-wrap gap-1.5';
+                    membersList.innerHTML = team.map(m => `<span class="px-2 py-1 bg-slate-800 rounded text-xs text-slate-300 border border-white/5">${m}</span>`).join('');
+
+                    teamCard.appendChild(header);
+                    teamCard.appendChild(membersList);
+                    container.appendChild(teamCard);
+                });
+            }
+
+            copyResults() {
+                const cards = document.querySelectorAll('#team-cards-container > div');
+                let text = "[편나누기 결과]\n\n";
+                cards.forEach((card, i) => {
+                    const teamHeader = card.querySelector('div span:first-child');
+                    if (!teamHeader) return;
+                    const teamName = teamHeader.innerText;
+                    const members = Array.from(card.querySelectorAll('div:last-child span')).map(s => s.innerText).join(', ');
+                    text += `${teamName}: ${members}\n`;
+                });
+
+                if (navigator.clipboard) {
+                    navigator.clipboard.writeText(text).then(() => {
+                        alert('결과가 클립보드에 복사되었습니다!');
+                    });
+                } else {
+                    alert('복사 기능을 지원하지 않는 환경입니다. 결과를 직접 복사해주세요.');
+                }
+            }
+        }
+
+        /**
+         * 게임 5: 폭탄 찾기 로직
+         */
+        class BombGame {
+            constructor() {
+                this.playerCount = 2;
+                this.currentPlayer = 1;
+                this.totalCards = 6;
+                this.bombIndex = -1;
+                this.isGameOver = false;
+                this.cards = [];
+            }
+
+            updatePlayerCount(delta) {
+                this.playerCount = Math.max(2, Math.min(10, this.playerCount + delta));
+                document.getElementById('bomb-player-count').innerText = this.playerCount;
+                this.init();
+            }
+
+            init() {
+                this.isGameOver = false;
+                this.currentPlayer = 1;
+                this.totalCards = this.playerCount * 3;
+                this.bombIndex = Math.floor(Math.random() * this.totalCards);
+                this.updateTurnDisplay();
+                
+                const container = document.getElementById('bomb-board-container');
+                if (container) container.classList.remove('explosion-shake', 'game-over-glitch');
+                
+                this.renderCards();
+            }
+
+            updateTurnDisplay() {
+                const display = document.getElementById('player-turn-display');
+                if (display) {
+                    const colors = [
+                        { bg: 'bg-cyan-500/20', text: 'text-cyan-400' },
+                        { bg: 'bg-purple-500/20', text: 'text-purple-400' },
+                        { bg: 'bg-emerald-500/20', text: 'text-emerald-400' },
+                        { bg: 'bg-amber-500/20', text: 'text-amber-400' },
+                        { bg: 'bg-pink-500/20', text: 'text-pink-400' },
+                        { bg: 'bg-indigo-500/20', text: 'text-indigo-400' },
+                        { bg: 'bg-teal-500/20', text: 'text-teal-400' },
+                        { bg: 'bg-rose-500/20', text: 'text-rose-400' }
+                    ];
+                    const color = colors[(this.currentPlayer - 1) % colors.length];
+                    display.innerText = `Player ${this.currentPlayer} 턴`;
+                    display.className = `player-turn-badge ${color.bg} ${color.text}`;
+                }
+            }
+
+            renderCards() {
+                const grid = document.getElementById('bomb-grid');
+                if (!grid) return;
+                grid.innerHTML = '';
+                this.cards = [];
+
+                // 인원수에 따른 동적 크기 조절 (화면을 더 가득 채우도록 상향)
+                let minWidth = '130px';
+                if (this.totalCards > 18) minWidth = '85px';
+                else if (this.totalCards > 12) minWidth = '100px';
+                else if (this.totalCards > 8) minWidth = '115px';
+                
+                grid.style.setProperty('--card-min-width', minWidth);
+
+                for (let i = 0; i < this.totalCards; i++) {
+                    const card = document.createElement('div');
+                    card.className = `bomb-card ${i === this.bombIndex ? 'is-bomb' : ''}`;
+                    card.innerHTML = `
+                        <div class="bomb-card-front">WARNING</div>
+                        <div class="bomb-card-back">${i === this.bombIndex ? '💣' : '✅'}</div>
+                    `;
+                    card.onclick = () => this.flipCard(i, card);
+                    grid.appendChild(card);
+                    this.cards.push(card);
+                }
+            }
+
+            flipCard(index, element) {
+                if (this.isGameOver || element.classList.contains('flipped')) return;
+
+                element.classList.add('flipped');
+
+                if (index === this.bombIndex) {
+                    this.gameOver();
+                } else {
+                    this.nextTurn();
+                }
+            }
+
+            nextTurn() {
+                this.currentPlayer = (this.currentPlayer % this.playerCount) + 1;
+                this.updateTurnDisplay();
+            }
+
+            gameOver() {
+                this.isGameOver = true;
+                const container = document.getElementById('bomb-board-container');
+                const display = document.getElementById('player-turn-display');
+                
+                if (container) container.classList.add('explosion-shake', 'game-over-glitch');
+                if (display) {
+                    display.innerText = `Player ${this.currentPlayer} 탈락!`;
+                    display.className = `player-turn-badge bg-rose-600 text-white animate-bounce`;
+                }
+
+                setTimeout(() => {
+                    ui.showModal('폭발 발생!', `
+                        <div class="py-12 flex flex-col items-center">
+                            <div class="text-6xl mb-6">💥</div>
+                            <div class="text-slate-400 text-sm mb-2">게임 종료</div>
+                            <div class="text-4xl font-black text-white">Player ${this.currentPlayer}님이 폭탄을 찾았습니다!</div>
+                        </div>
+                    `);
+                }, 800);
+            }
+        }
+
+        let ladderGame, rouletteGame, drawLotsGame, teamDividerGame, bombGame;
+
+        window.addEventListener('DOMContentLoaded', () => {
+            ladderGame = new LadderGame();
+            rouletteGame = new RouletteGame();
+            drawLotsGame = new DrawLotsGame();
+            teamDividerGame = new TeamDividerGame();
+            bombGame = new BombGame();
+            console.log('App Initialized');
+        });
+    </script>
+</body>
+</html>
